@@ -66,7 +66,7 @@ impl TrackSource for LibraryFiles {
     }
 }
 
-/// Says why the library cannot be opened, then ends. There is no window yet to say it in.
+/// Says why the library cannot be opened, then ends. The interface cannot work without it.
 fn cannot_open(library: &Path, error: &sonora_core::Error) -> ! {
     tracing::error!(%error, "the library could not be opened");
     let text = format!(
@@ -135,14 +135,19 @@ fn serve_artwork(dir: Option<PathBuf>, path: String) -> http::Response<Vec<u8>> 
 }
 
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
-        }))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+    let mut builder = tauri::Builder::default();
+    // A throwaway library runs beside the real one, and leaves its window position alone.
+    if std::env::var_os("SONORA_DATA_DIR").is_none() {
+        builder = builder
+            .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            }))
+            .plugin(tauri_plugin_window_state::Builder::default().build());
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol("artwork", |context, request, responder| {
             let dir = context
