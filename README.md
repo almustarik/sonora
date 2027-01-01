@@ -1,0 +1,54 @@
+# Sonora
+
+A Windows music player for the library you own. It plays and organises local files, works offline, needs no account,
+and only ever reads your music: files are never changed, moved, deleted or uploaded.
+
+This is the first release's scope: playback with queue, shuffle and repeat; folder scanning; songs, albums, artists
+and genres; search; playlists; favourites; listening history; and settings. See [docs/RESULTS.md](docs/RESULTS.md)
+for what was measured and what is still untested.
+
+**Plays:** MP3, FLAC, WAV, AAC, M4A (AAC and ALAC), OGG Vorbis, Opus and AIFF.
+HE-AAC is not supported.
+
+## Build it
+
+Needs Rust 1.99, Node 24, pnpm 10 and Visual Studio Build Tools with the C++ workload. Tests also need `ffmpeg`,
+which generates the audio fixtures. Commands run in Git Bash.
+
+```bash
+pnpm install
+source scripts/env.sh          # puts Visual Studio's CMake on PATH
+pnpm tauri dev                 # run it while developing
+node scripts/make-notices.mjs  # after changing dependencies
+pnpm tauri build               # target/release/bundle/nsis/
+```
+
+## Check it
+
+```bash
+bash scripts/check.sh all                                   # Rust and frontend tests, types, lint, format
+pnpm tauri build --debug --no-bundle && pnpm exec playwright test    # drives the real app
+cargo run --release -p sonora-core --example bench_library  # queries at 1k to 100k tracks
+cargo run --release -p sonora-core --example bench_scan     # scanning 10,000 files
+pnpm exec playwright test -c playwright.perf.config.ts      # the app at 100k; build it in release first
+```
+
+The app tests open a real window, and only one copy of Sonora can run at a time, so quit it first.
+
+## How it fits together
+
+| Folder | What it holds |
+|---|---|
+| `crates/sonora-core` | Audio engine, scanner and database, with no knowledge of the window around them |
+| `src-tauri` | The desktop app: commands, events, artwork, saved session |
+| `src` | The interface, in React |
+| `e2e` | Tests and measurements against the real app |
+
+- The sound callback reads from a lock-free buffer and never waits, allocates or touches files. One engine thread
+  decodes two seconds ahead.
+- The interface never holds the library. Lists ask for the rows on screen, and the backend announces changes.
+- Files that disappear are marked missing and keep their playlists and history. If a whole drive is away, its tracks
+  are marked as such and nothing else changes.
+
+Your library, artwork thumbnails and logs live in `%LOCALAPPDATA%\app.sonora.desktop`.
+Set `SONORA_DATA_DIR` to use another folder, and `SONORA_LOG=debug` for more detail in the log.
