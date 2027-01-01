@@ -33,7 +33,7 @@ cargo run --release -p sonora-core --example bench_scan     # scanning 10,000 fi
 pnpm exec playwright test -c playwright.perf.config.ts      # the app at 100k; build it in release first
 ```
 
-The app tests open a real window, and only one copy of Sonora can run at a time, so quit it first.
+The app tests open a real window with a throwaway library, so they can run while you use Sonora.
 
 ## How it fits together
 
@@ -47,8 +47,12 @@ The app tests open a real window, and only one copy of Sonora can run at a time,
 - The sound callback reads from a lock-free buffer and never waits, allocates or touches files. One engine thread
   decodes two seconds ahead.
 - The interface never holds the library. Lists ask for the rows on screen, and the backend announces changes.
+- Files that are moved or renamed are recognised by their size and time, and keep their playlists, favourites and
+  history. So do folders that are removed and added again, even from another drive.
 - Files that disappear are marked missing and keep their playlists and history. If a whole drive is away, its tracks
   are marked as such and nothing else changes.
 
 Your library, artwork thumbnails and logs live in `%LOCALAPPDATA%\app.sonora.desktop`.
+The library is checked and copied to `backups` there once a day, and the last three copies are kept. If it is ever
+damaged, Sonora goes back to the newest good copy and keeps the damaged file in a `damaged-` folder.
 Set `SONORA_DATA_DIR` to use another folder, and `SONORA_LOG=debug` for more detail in the log.
