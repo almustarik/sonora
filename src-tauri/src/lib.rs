@@ -2,11 +2,18 @@ mod commands;
 mod scans;
 mod session;
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use sonora_core::{
     audio::{Engine, PlayerEvent, TrackSource, output::DeviceOutput},
-    db::Db,
+    db::{
+        Db,
+        safety::{self, BackUp, Recovery},
+    },
     library::artwork::ArtworkStore,
 };
 use tauri::{Emitter, Manager, RunEvent, http};
@@ -16,6 +23,8 @@ pub struct AppState {
     pub db: Db,
     pub engine: Arc<Engine>,
     pub scans: scans::Scans,
+    /// Told to the interface once.
+    pub recovery: Mutex<Option<Recovery>>,
     saver: Arc<session::Saver>,
 }
 
@@ -54,6 +63,55 @@ impl TrackSource for LibraryFiles {
     fn locate(&self, track_id: i64) -> Result<PathBuf, String> {
         let path = self.runtime.block_on(self.db.track_path(track_id));
         path.map(PathBuf::from).map_err(|e| e.to_string())
+    }
+}
+
+/// Says why the library cannot be opened, then ends. There is no window yet to say it in.
+fn cannot_open(library: &Path, error: &sonora_core::Error) -> ! {
+    tracing::error!(%error, "the library could not be opened");
+    let text = format!(
+        "Sonora could not open your library, and has not changed it.\n\nCheck that the disk is not \
+         full and that no other program is using the file, then start Sonora again.\n\n{}\n{error}",
+        library.display()
+    );
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        // SAFETY: both strings are NUL-terminated and outlive the call.
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                wide(&text).as_ptr(),
+                wide("Sonora").as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    eprintln!("{text}");
+    std::process::exit(1)
+}
+
+/// Copies the library once a day, out of the way of start-up.
+async fn keep_copies(db: Db, backups: PathBuf, app: tauri::AppHandle) {
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    loop {
+        match db.back_up(&backups, safety::BACK_UP_EVERY).await {
+            Ok(BackUp::Made) => tracing::info!("library copied"),
+            Ok(BackUp::NotDue) => {}
+            Ok(BackUp::Damaged) => {
+                tracing::error!("the library file is damaged");
+                let message =
+                    "Part of your library file is damaged. Restart Sonora and it will go \
+                               back to the last good copy, if there is one."
+                        .into();
+                let _ = app.emit("player", PlayerEvent::Notice { message });
+                return;
+            }
+            Err(error) => tracing::warn!(%error, "the library could not be copied"),
+        }
+        tokio::time::sleep(Duration::from_secs(60 * 60)).await;
     }
 }
 
@@ -103,11 +161,10 @@ pub fn run() {
             app.manage(ArtworkDir(dir.join("artwork")));
             let handle = app.handle().clone();
 
-            let (db, options) = tauri::async_runtime::block_on(async {
-                let db = Db::open(&dir.join("library.db")).await?;
-                let options = session::options(&db).await;
-                Ok::<_, sonora_core::Error>((db, options))
-            })?;
+            let (library, backups) = (dir.join("library.db"), dir.join("backups"));
+            let (db, recovery) = tauri::async_runtime::block_on(safety::open(&library, &backups))
+                .unwrap_or_else(|error| cannot_open(&library, &error));
+            let options = tauri::async_runtime::block_on(session::options(&db));
             let (events_app, events_db) = (handle.clone(), db.clone());
             let engine = Arc::new(Engine::spawn(
                 options,
@@ -129,6 +186,7 @@ pub fn run() {
                     let _ = events_app.emit("player", event);
                 }),
             ));
+            tauri::async_runtime::spawn(keep_copies(db.clone(), backups, handle.clone()));
             let scans = scans::Scans::start(handle, db.clone(), dir.join("artwork"));
             let saver = Arc::new(session::Saver::new(db.clone(), engine.clone()));
             tauri::async_runtime::block_on(session::restore(&db, &engine));
@@ -139,12 +197,14 @@ pub fn run() {
                 db,
                 engine,
                 scans,
+                recovery: Mutex::new(recovery),
                 saver,
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            commands::take_recovery,
             commands::player_state,
             commands::queue_page,
             commands::play_list,

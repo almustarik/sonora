@@ -1,9 +1,11 @@
 import { listen } from "@tauri-apps/api/event";
 import type { PlayerEvent } from "../lib/bindings/PlayerEvent";
 import type { ScanEvent } from "../lib/bindings/ScanEvent";
+import { RecoveryDialog } from "../components/dialogs";
 import { attempt, ipc } from "../lib/ipc";
 import { useLibrary } from "../stores/library";
 import { usePlayer } from "../stores/player";
+import { useUi } from "../stores/ui";
 
 let connected = false;
 
@@ -29,6 +31,8 @@ export function connect() {
   void ready.then(async () => {
     player.adopt(await ipc.playerState());
     library.refreshPlaylists();
+    const recovery = await ipc.takeRecovery();
+    if (recovery) useUi.getState().openDialog(<RecoveryDialog recovery={recovery} />);
     // Pick up anything that changed while Sonora was closed.
     await attempt(ipc.rescan());
   });

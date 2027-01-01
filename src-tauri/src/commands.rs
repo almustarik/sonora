@@ -15,6 +15,7 @@ use sonora_core::{
         },
         folders::Folder,
         personal::Playlist,
+        safety::Recovery,
     },
 };
 use tauri::{AppHandle, Emitter, State};
@@ -56,6 +57,12 @@ pub async fn app_info(state: App<'_>) -> Reply<AppInfo> {
         version: env!("CARGO_PKG_VERSION").into(),
         sqlite_version: state.db.sqlite_version().await?,
     })
+}
+
+/// What happened to the library at start-up, if anything. Answers once.
+#[tauri::command]
+pub fn take_recovery(state: App<'_>) -> Option<Recovery> {
+    state.recovery.lock().unwrap().take()
 }
 
 // ---- Player

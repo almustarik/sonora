@@ -13,6 +13,7 @@ import type { PlayerState } from "./bindings/PlayerState";
 import type { Playlist } from "./bindings/Playlist";
 import type { QueueEntry } from "./bindings/QueueEntry";
 import type { QueuePlace } from "./bindings/QueuePlace";
+import type { Recovery } from "./bindings/Recovery";
 import type { SearchResults } from "./bindings/SearchResults";
 import type { Track } from "./bindings/Track";
 import type { TrackQuery } from "./bindings/TrackQuery";
@@ -20,6 +21,8 @@ import type { TrackQuery } from "./bindings/TrackQuery";
 /** Every backend call goes through here, so command names and types live in one place. */
 export const ipc = {
   appInfo: () => invoke<AppInfo>("app_info"),
+
+  takeRecovery: () => invoke<Recovery | null>("take_recovery"),
 
   playerState: () => invoke<PlayerState>("player_state"),
   player: (action: PlayerAction) => invoke<void>("player_action", { action }),

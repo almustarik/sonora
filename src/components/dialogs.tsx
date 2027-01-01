@@ -1,6 +1,7 @@
 import { ListMusic } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Playlist } from "../lib/bindings/Playlist";
+import type { Recovery } from "../lib/bindings/Recovery";
 import { count } from "../lib/format";
 import { attempt, ipc } from "../lib/ipc";
 import { useLibrary } from "../stores/library";
@@ -126,6 +127,29 @@ export function ConfirmDialog({ title, action, run, children }: {
       <div className="mt-5 flex justify-end gap-2">
         <Button autoFocus onClick={close}>Cancel</Button>
         <Button lit onClick={async () => (await attempt(run())) && close()}>{action}</Button>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Shown once, after the library file was found damaged at start-up. */
+export function RecoveryDialog({ recovery }: { recovery: Recovery }) {
+  const close = useUi((s) => s.closeDialog);
+  const restored = recovery.kind === "restored";
+  const when = restored
+    ? new Date(recovery.at).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })
+    : "";
+  return (
+    <Dialog title={restored ? "Your library was restored" : "Your library had to start again"}>
+      <p className="mt-3 leading-relaxed text-soft">
+        {restored
+          ? `The library file was damaged, so Sonora went back to its copy from ${when}. Playlists, favourites and plays added after that are missing.`
+          : "The library file was damaged and there was no copy to go back to. Add your music folder again to rebuild it. Playlists, favourites and history could not be saved."}
+      </p>
+      <p className="mt-3 leading-relaxed text-soft">Your music files are not affected. The damaged file was kept here:</p>
+      <p className="mt-1 break-all select-text">{recovery.kept}</p>
+      <div className="mt-5 flex justify-end">
+        <Button lit autoFocus onClick={close}>Continue</Button>
       </div>
     </Dialog>
   );

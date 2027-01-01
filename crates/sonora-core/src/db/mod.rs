@@ -3,9 +3,13 @@
 pub mod catalog;
 pub mod folders;
 pub mod personal;
+pub mod safety;
 pub mod settings;
 
-use std::{path::Path, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use sqlx::{
     SqlitePool,
@@ -18,6 +22,7 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 #[derive(Clone)]
 pub struct Db {
+    path: PathBuf,
     pub(crate) read: SqlitePool,
     pub(crate) write: SqlitePool,
 }
@@ -48,7 +53,11 @@ impl Db {
             .max_connections(4)
             .connect_with(options.read_only(true).create_if_missing(false))
             .await?;
-        Ok(Self { read, write })
+        Ok(Self {
+            path: path.to_owned(),
+            read,
+            write,
+        })
     }
 
     pub async fn sqlite_version(&self) -> Result<String> {
