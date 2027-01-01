@@ -1,4 +1,6 @@
 mod commands;
+mod faults;
+mod media;
 mod scans;
 mod session;
 
@@ -25,6 +27,7 @@ pub struct AppState {
     pub scans: scans::Scans,
     /// Told to the interface once.
     pub recovery: Mutex<Option<Recovery>>,
+    pub logs: PathBuf,
     saver: Arc<session::Saver>,
 }
 
@@ -162,7 +165,9 @@ pub fn run() {
         .setup(|app| {
             let dir = data_dir(app)?;
             std::fs::create_dir_all(dir.join("logs"))?;
-            app.manage(start_logging(&dir.join("logs")));
+            let logs = dir.join("logs");
+            app.manage(start_logging(&logs));
+            faults::watch(logs.clone());
             app.manage(ArtworkDir(dir.join("artwork")));
             let handle = app.handle().clone();
 
@@ -170,6 +175,7 @@ pub fn run() {
             let (db, recovery) = tauri::async_runtime::block_on(safety::open(&library, &backups))
                 .unwrap_or_else(|error| cannot_open(&library, &error));
             let options = tauri::async_runtime::block_on(session::options(&db));
+            let (media_events, for_media) = media::channel_for_events();
             let (events_app, events_db) = (handle.clone(), db.clone());
             let engine = Arc::new(Engine::spawn(
                 options,
@@ -188,6 +194,7 @@ pub fn run() {
                             }
                         });
                     }
+                    let _ = media_events.send(event.clone());
                     let _ = events_app.emit("player", event);
                 }),
             ));
@@ -196,6 +203,16 @@ pub fn run() {
             let saver = Arc::new(session::Saver::new(db.clone(), engine.clone()));
             tauri::async_runtime::block_on(session::restore(&db, &engine));
             engine.warm_up();
+            #[cfg(windows)]
+            if let Some(window) = app.get_webview_window("main") {
+                let media = media::Media {
+                    events: for_media,
+                    engine: engine.clone(),
+                    db: db.clone(),
+                    data_dir: dir.clone(),
+                };
+                media::start(media, window.hwnd()?.0 as isize);
+            }
             tauri::async_runtime::spawn(saver.clone().run());
             tracing::info!(version = env!("CARGO_PKG_VERSION"), "started");
             app.manage(AppState {
@@ -203,6 +220,7 @@ pub fn run() {
                 engine,
                 scans,
                 recovery: Mutex::new(recovery),
+                logs,
                 saver,
             });
             Ok(())
@@ -210,6 +228,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::take_recovery,
+            commands::take_faults,
+            commands::report_fault,
+            commands::show_logs,
             commands::player_state,
             commands::queue_page,
             commands::play_list,
@@ -217,6 +238,8 @@ pub fn run() {
             commands::queue_list,
             commands::queue_tracks,
             commands::player_action,
+            commands::sound,
+            commands::set_sound,
             commands::output_devices,
             commands::set_output_device,
             commands::folders,

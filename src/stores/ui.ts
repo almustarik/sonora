@@ -91,7 +91,7 @@ export const useUi = create<Ui>((set, get) => ({
   toast: (text, tone = "plain", action) => {
     const id = ++nextToast;
     set((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text), { id, text, tone, action }].slice(-3) }));
-    setTimeout(() => get().dismiss(id), tone === "fault" ? 8000 : action ? 12_000 : 4000);
+    setTimeout(() => get().dismiss(id), action ? 12_000 : tone === "fault" ? 8000 : 4000);
   },
   dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 }));

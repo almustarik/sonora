@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize, Serializer};
 use sonora_core::{
     audio::{
-        PlayerState, QueueItem, Repeat,
+        PlayerState, QueueItem, Repeat, Sound,
         output::{self, OutputDevice},
     },
     db::{
@@ -21,7 +21,7 @@ use sonora_core::{
 use tauri::{AppHandle, Emitter, State};
 use ts_rs::TS;
 
-use crate::{AppState, scans::library_changed};
+use crate::{AppState, faults, scans::library_changed};
 
 /// A failure shown to the person using the app; details go to the log.
 #[derive(Debug)]
@@ -63,6 +63,36 @@ pub async fn app_info(state: App<'_>) -> Reply<AppInfo> {
 #[tauri::command]
 pub fn take_recovery(state: App<'_>) -> Option<Recovery> {
     state.recovery.lock().unwrap().take()
+}
+
+/// True if Sonora ran into a problem in an earlier run. Answers once.
+#[tauri::command]
+pub fn take_faults(state: App<'_>) -> bool {
+    faults::take_new(&state.logs)
+}
+
+/// Keeps a report of something that went wrong in the interface.
+#[tauri::command]
+pub fn report_fault(state: App<'_>, message: String) {
+    let message: String = message.chars().take(8_000).collect();
+    tracing::error!(%message, "the interface failed");
+    faults::keep(&state.logs, &format!("interface: {message}"));
+}
+
+/// Opens the folder holding the logs and reports.
+#[tauri::command]
+pub fn show_logs(state: App<'_>) -> Reply {
+    let program = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program)
+        .arg(&state.logs)
+        .spawn()?;
+    Ok(())
 }
 
 // ---- Player
@@ -161,6 +191,16 @@ pub async fn play_list(state: App<'_>, query: TrackQuery, start: Option<usize>) 
 #[tauri::command]
 pub fn play_tracks(state: App<'_>, ids: Vec<i64>, start: Option<usize>) {
     state.engine.play_tracks(ids, start);
+}
+
+#[tauri::command]
+pub fn sound(state: App<'_>) -> Sound {
+    state.engine.sound()
+}
+
+#[tauri::command]
+pub fn set_sound(state: App<'_>, sound: Sound) {
+    state.engine.set_sound(sound);
 }
 
 fn enqueue(state: &AppState, ids: Vec<i64>, place: QueuePlace) {

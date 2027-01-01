@@ -15,6 +15,7 @@ import type { QueueEntry } from "./bindings/QueueEntry";
 import type { QueuePlace } from "./bindings/QueuePlace";
 import type { Recovery } from "./bindings/Recovery";
 import type { SearchResults } from "./bindings/SearchResults";
+import type { Sound } from "./bindings/Sound";
 import type { Track } from "./bindings/Track";
 import type { TrackQuery } from "./bindings/TrackQuery";
 
@@ -23,6 +24,10 @@ export const ipc = {
   appInfo: () => invoke<AppInfo>("app_info"),
 
   takeRecovery: () => invoke<Recovery | null>("take_recovery"),
+
+  takeFaults: () => invoke<boolean>("take_faults"),
+  reportFault: (message: string) => invoke<void>("report_fault", { message }),
+  showLogs: () => invoke<void>("show_logs"),
 
   playerState: () => invoke<PlayerState>("player_state"),
   player: (action: PlayerAction) => invoke<void>("player_action", { action }),
@@ -33,6 +38,9 @@ export const ipc = {
   queueTracks: (ids: number[], place: QueuePlace) => invoke<void>("queue_tracks", { ids, place }),
   outputDevices: () => invoke<OutputChoice>("output_devices"),
   setOutputDevice: (id: string | null) => invoke<void>("set_output_device", { id }),
+
+  sound: () => invoke<Sound>("sound"),
+  setSound: (sound: Sound) => invoke<void>("set_sound", { sound }),
 
   folders: () => invoke<Folder[]>("folders"),
   addFolder: (path: string) => invoke<void>("add_folder", { path }),

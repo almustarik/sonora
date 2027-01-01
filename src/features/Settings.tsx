@@ -1,6 +1,7 @@
 import { FolderPlus, RefreshCw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button, PageTitle } from "../components/basics";
+import { SoundControls } from "../components/Equaliser";
 import { ConfirmDialog } from "../components/dialogs";
 import { SHORTCUTS } from "../app/shortcuts";
 import { count } from "../lib/format";
@@ -105,6 +106,10 @@ export function Settings() {
         </label>
       </Section>
 
+      <Section title="Sound">
+        <SoundControls />
+      </Section>
+
       <Section title="Listening history" about="Kept on this computer and sent nowhere.">
         <Button
           onClick={() =>
@@ -143,6 +148,12 @@ export function Settings() {
           Built with open-source software. Its licences are in THIRD-PARTY-NOTICES.txt, in the folder where Sonora is
           installed.
         </p>
+        <h3 className="mt-6 font-semibold">If something goes wrong</h3>
+        <p className="mt-1 max-w-[68ch] leading-relaxed text-soft">
+          Sonora keeps logs and problem reports on this computer. They can include file and folder names, and are never
+          sent unless you choose to share them.
+        </p>
+        <Button className="mt-3" onClick={() => attempt(ipc.showLogs())}>Open the logs folder</Button>
       </Section>
     </div>
   );

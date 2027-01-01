@@ -33,6 +33,12 @@ export function connect() {
     library.refreshPlaylists();
     const recovery = await ipc.takeRecovery();
     if (recovery) useUi.getState().openDialog(<RecoveryDialog recovery={recovery} />);
+    if (await ipc.takeFaults()) {
+      useUi.getState().toast("Sonora ran into a problem last time. A report was saved on this computer.", "fault", {
+        label: "Show",
+        run: () => void attempt(ipc.showLogs()),
+      });
+    }
     // Pick up anything that changed while Sonora was closed.
     await attempt(ipc.rescan());
   });

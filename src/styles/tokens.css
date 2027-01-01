@@ -79,6 +79,30 @@
   }
 }
 
+@utility band-fader {
+  appearance: none;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 1.5rem;
+  height: 8rem;
+  background: transparent;
+  border-radius: 3px;
+  &::-webkit-slider-runnable-track {
+    width: 3px;
+    border-radius: 2px;
+    /* The notch marks no change. */
+    background: linear-gradient(to top, var(--color-edge) 49%, var(--color-soft) 49% 51%, var(--color-edge) 51%);
+  }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-left: -5.5px;
+    border-radius: 50%;
+    background: var(--color-amber);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
