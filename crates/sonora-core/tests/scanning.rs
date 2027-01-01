@@ -180,6 +180,79 @@ async fn rescans_only_touch_what_changed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn moved_and_renamed_files_keep_their_place() {
+    let rig = Rig::new().await;
+    let a = rig.put("tone.mp3", "in/a.mp3");
+    let b = rig.put("tone.flac", "in/b.flac");
+    let c = rig.put("tone.ogg", "in/c.ogg");
+    let root = rig.dir.path().join("music");
+    let inbox = rig.db.add_folder(&root.join("in")).await.unwrap();
+    rig.scan(inbox).await;
+    let ids = "SELECT CAST(id AS TEXT) FROM tracks ORDER BY id";
+    let before = rig.rows(ids).await;
+    let id_of = async |like: &'static str| -> i64 { rig.rows(like).await[0][0].parse().unwrap() };
+    let a_id = id_of("SELECT CAST(id AS TEXT) FROM tracks WHERE path LIKE '%a.mp3'").await;
+    let b_id = id_of("SELECT CAST(id AS TEXT) FROM tracks WHERE path LIKE '%b.flac'").await;
+    rig.db.set_favourite(a_id, true).await.unwrap();
+    rig.db.create_playlist("Mix", &[b_id, a_id]).await.unwrap();
+
+    // Renamed, and moved into a subfolder.
+    fs::create_dir_all(root.join("in/new")).unwrap();
+    fs::rename(&a, root.join("in/01 Intro.mp3")).unwrap();
+    fs::rename(&b, root.join("in/new/b.flac")).unwrap();
+    let report = rig.scan(inbox).await;
+    assert_eq!((report.moved, counts(&report)), (2, (3, 0, 0, 0)));
+    assert_eq!(rig.rows(ids).await, before);
+
+    // Moved to a folder added later, before the old one is looked at again.
+    fs::create_dir_all(root.join("sorted")).unwrap();
+    fs::rename(root.join("in/01 Intro.mp3"), root.join("sorted/a.mp3")).unwrap();
+    let sorted = rig.db.add_folder(&root.join("sorted")).await.unwrap();
+    let report = rig.scan(sorted).await;
+    assert_eq!((report.moved, counts(&report)), (1, (1, 0, 0, 0)));
+    assert_eq!(counts(&rig.scan(inbox).await), (2, 0, 0, 0));
+    assert_eq!(rig.rows(ids).await, before);
+    let kept = rig
+        .rows(
+            "SELECT t.path FROM favourites f JOIN tracks t ON t.id = f.track_id
+             JOIN playlist_tracks p ON p.track_id = t.id",
+        )
+        .await;
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0][0].ends_with("sorted\\a.mp3"), "{kept:?}");
+
+    // A copy is a new track, because the original is still there.
+    fs::copy(&c, root.join("in/copy.ogg")).unwrap();
+    let report = rig.scan(inbox).await;
+    assert_eq!((report.moved, report.added), (0, 1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_that_swap_names_stay_themselves() {
+    let rig = Rig::new().await;
+    let one = rig.put("tone.mp3", "1.mp3");
+    let two = rig.put("untagged.mp3", "2.mp3");
+    touch(&two);
+    let music = rig.dir.path().join("music");
+    let id = rig.db.add_folder(&music).await.unwrap();
+    rig.scan(id).await;
+    let tagged = "SELECT CAST(id AS TEXT) FROM tracks WHERE title = 'Test Tone'";
+    let before = rig.rows(tagged).await;
+    let spare = music.join("x.tmp");
+    fs::rename(&one, &spare).unwrap();
+    fs::rename(&two, &one).unwrap();
+    fs::rename(&spare, &two).unwrap();
+    let report = rig.scan(id).await;
+    assert_eq!((report.moved, counts(&report)), (2, (2, 0, 0, 0)));
+    assert_eq!(rig.rows(tagged).await, before);
+
+    // One file put over another is an edit of the one that was there.
+    fs::rename(&two, &one).unwrap();
+    let report = rig.scan(id).await;
+    assert_eq!((report.moved, counts(&report)), (0, (1, 0, 1, 1)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn folders_do_not_overlap_and_can_be_removed() {
     let rig = Rig::new().await;
     rig.put("tone.mp3", "rock/a.mp3");

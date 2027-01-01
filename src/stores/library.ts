@@ -52,7 +52,7 @@ export const useLibrary = create<Library>((set, get) => ({
     if (event.type === "progress") return set({ scan: event.progress });
     set({ scan: null });
     if (event.type === "failed") return toast(`The folder could not be scanned. ${event.message}`, "fault");
-    const { outcome, added, updated, missing } = event.report;
+    const { outcome, added, updated, moved, missing } = event.report;
     if (outcome === "offline") {
       return toast("A music folder can't be reached. Its tracks return when it does.", "fault");
     }
@@ -60,6 +60,7 @@ export const useLibrary = create<Library>((set, get) => ({
     const parts = [
       added && `${count(added, "track")} added`,
       updated && `${updated.toLocaleString()} updated`,
+      moved && `${moved.toLocaleString()} moved`,
       missing && `${missing.toLocaleString()} missing`,
     ].filter(Boolean);
     if (parts.length) toast(`Scan finished: ${parts.join(", ")}.`);

@@ -20,6 +20,7 @@ use ts_rs::TS;
 use super::{
     artwork::{Artwork, ArtworkStore},
     metadata::{self, Metadata},
+    moves::{FileMark, pair},
     text::{match_key, sort_key},
     volumes::volume_of,
 };
@@ -70,6 +71,8 @@ pub struct ScanReport {
     pub seen: usize,
     pub added: usize,
     pub updated: usize,
+    /// Known files found under another name or in another place.
+    pub moved: usize,
     pub missing: usize,
     /// Files whose tags could not be read. They are still in the library.
     pub failed: usize,
@@ -89,6 +92,17 @@ struct Found {
     modified: i64,
     /// Set when the file is already in the library but has changed.
     id: Option<i64>,
+    moved: bool,
+}
+
+impl Found {
+    fn mark(&self) -> FileMark {
+        FileMark {
+            key: path_key(&self.text),
+            size: self.size,
+            modified: self.modified,
+        }
+    }
 }
 
 struct Parsed {
@@ -179,6 +193,7 @@ impl Scanner {
             seen: 0,
             added: 0,
             updated: 0,
+            moved: 0,
             missing: 0,
             failed: 0,
         };
@@ -202,21 +217,24 @@ impl Scanner {
 
         let mut back = Vec::new();
         let mut changed = Vec::new();
-        for mut file in walk.files {
-            match known.remove(&path_key(&file.text)) {
+        for file in walk.files {
+            let key = path_key(&file.text);
+            match known.get(&key) {
                 Some(k) if k.size == file.size && k.modified == file.modified => {
                     if k.status != 0 {
                         back.push(k.id);
                     }
+                    known.remove(&key);
                 }
-                Some(k) => {
-                    file.id = Some(k.id);
-                    changed.push(file);
-                }
-                None => changed.push(file),
+                _ => changed.push(file),
             }
         }
         self.set_status(&back, 0).await?;
+        self.follow_moves(folder_id, &mut changed, &mut known, &walk.unreadable)
+            .await?;
+        for file in changed.iter_mut().filter(|f| !f.moved) {
+            file.id = known.remove(&path_key(&file.text)).map(|k| k.id);
+        }
         let wrote = !changed.is_empty();
         self.read_and_write(folder_id, changed, &cancel, &progress, &mut report)
             .await?;
@@ -253,6 +271,138 @@ impl Scanner {
             .execute(&self.db.write)
             .await?;
         Ok(report)
+    }
+
+    /// Points tracks whose files were moved or renamed at where those files are now.
+    async fn follow_moves(
+        &self,
+        folder_id: i64,
+        files: &mut [Found],
+        known: &mut HashMap<String, Known>,
+        unreadable: &[String],
+    ) -> Result<()> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let found: Vec<FileMark> = files.iter().map(Found::mark).collect();
+        let mut gone: Vec<(i64, FileMark)> = known
+            .iter()
+            .filter(|(path, _)| !unreadable.iter().any(|dir| path.starts_with(dir.as_str())))
+            .map(|(path, k)| {
+                let mark = FileMark {
+                    key: path.clone(),
+                    size: k.size,
+                    modified: k.modified,
+                };
+                (k.id, mark)
+            })
+            .collect();
+        gone.extend(self.gone_elsewhere(folder_id, &found).await?);
+        gone.sort_by_key(|(id, _)| *id);
+        let marks: Vec<FileMark> = gone.iter().map(|(_, mark)| mark.clone()).collect();
+        let mut matches = pair(&found, &marks);
+
+        // A path still held by a track that is not itself moving is an edited file, not a move.
+        loop {
+            let leaving: HashSet<i64> = matches.iter().flatten().map(|&g| gone[g].0).collect();
+            let mut settled = true;
+            for (n, m) in matches.iter_mut().enumerate() {
+                let held = known.get(&found[n].key);
+                if m.is_some() && held.is_some_and(|k| !leaving.contains(&k.id)) {
+                    *m = None;
+                    settled = false;
+                }
+            }
+            if settled {
+                break;
+            }
+        }
+
+        let moves: Vec<(usize, usize)> = matches
+            .iter()
+            .enumerate()
+            .filter_map(|(n, m)| m.map(|g| (n, g)))
+            .collect();
+        if moves.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self.db.write.begin().await?;
+        // Two files may have swapped names, so every path is let go before any is taken.
+        for &(_, g) in &moves {
+            sqlx::query("UPDATE tracks SET path = '?moving:' || id WHERE id = ?")
+                .bind(gone[g].0)
+                .execute(&mut *tx)
+                .await?;
+        }
+        for &(n, g) in &moves {
+            sqlx::query(
+                "UPDATE tracks SET path = ?, folder_id = ?, modified_ms = ?, status = 0
+                 WHERE id = ?",
+            )
+            .bind(&files[n].text)
+            .bind(folder_id)
+            .bind(files[n].modified)
+            .bind(gone[g].0)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        for (n, g) in moves {
+            files[n].id = Some(gone[g].0);
+            files[n].moved = true;
+            known.remove(&gone[g].1.key);
+        }
+        Ok(())
+    }
+
+    /// Tracks from other folders that could be these files and are no longer where they were.
+    async fn gone_elsewhere(
+        &self,
+        folder_id: i64,
+        found: &[FileMark],
+    ) -> Result<Vec<(i64, FileMark)>> {
+        let sizes: HashSet<i64> = found.iter().map(|f| f.size).collect();
+        let sizes: Vec<i64> = sizes.into_iter().collect();
+        let rows = sqlx::query(
+            "SELECT t.id, t.path, t.file_size, t.modified_ms, f.path FROM tracks t
+             JOIN folders f ON f.id = t.folder_id
+             WHERE t.folder_id <> ? AND t.status <> 2
+             AND t.file_size IN (SELECT value FROM json_each(?))",
+        )
+        .bind(folder_id)
+        .bind(serde_json::to_string(&sizes)?)
+        .fetch_all(&self.db.read)
+        .await?;
+        let rows: Vec<(i64, String, i64, i64, String)> = rows
+            .into_iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4)))
+            .collect();
+        blocking(move || {
+            // On a drive that is away, an absent file proves nothing.
+            let mut roots: HashMap<String, bool> = HashMap::new();
+            rows.into_iter()
+                .filter(|(_, path, _, _, root)| {
+                    let absent = std::fs::metadata(path)
+                        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+                    absent
+                        && *roots
+                            .entry(root.clone())
+                            .or_insert_with(|| std::fs::read_dir(root).is_ok())
+                })
+                .map(|(id, path, size, modified, _)| {
+                    let key = path_key(&path);
+                    (
+                        id,
+                        FileMark {
+                            key,
+                            size,
+                            modified,
+                        },
+                    )
+                })
+                .collect()
+        })
+        .await
     }
 
     async fn known(&self, folder_id: i64) -> Result<HashMap<String, Known>> {
@@ -398,7 +548,9 @@ impl Scanner {
             let mut tx = self.db.write.begin().await?;
             for item in batch.drain(..) {
                 report.failed += usize::from(item.meta.problem.is_some());
-                if item.file.id.is_some() {
+                if item.file.moved {
+                    report.moved += 1
+                } else if item.file.id.is_some() {
                     report.updated += 1
                 } else {
                     report.added += 1
@@ -529,6 +681,7 @@ fn walk(
             size: info.len() as i64,
             modified,
             id: None,
+            moved: false,
         });
         let count = found.fetch_add(1, Relaxed) + 1;
         if told.elapsed() >= PROGRESS_EVERY {

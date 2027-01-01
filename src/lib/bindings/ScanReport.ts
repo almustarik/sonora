@@ -5,7 +5,11 @@ export type ScanReport = { folderId: number, outcome: ScanOutcome,
 /**
  * Music files found on disk.
  */
-seen: number, added: number, updated: number, missing: number, 
+seen: number, added: number, updated: number, 
+/**
+ * Known files found under another name or in another place.
+ */
+moved: number, missing: number, 
 /**
  * Files whose tags could not be read. They are still in the library.
  */
