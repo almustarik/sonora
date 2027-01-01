@@ -74,7 +74,7 @@ test("the keyboard alone is enough, and trouble is explained", async () => {
 
     // Every output can be chosen, and playback carries on.
     await nav(page, "Settings").click();
-    const output = page.getByRole("combobox");
+    const output = page.getByLabel("Play through");
     const ids = await output.locator("option").evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value));
     for (const id of [...ids.slice(1), ""]) {
       await output.selectOption(id);

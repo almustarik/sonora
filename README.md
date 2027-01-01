@@ -47,6 +47,12 @@ The app tests open a real window with a throwaway library, so they can run while
 - The sound callback reads from a lock-free buffer and never waits, allocates or touches files. One engine thread
   decodes two seconds ahead.
 - The interface never holds the library. Lists ask for the rows on screen, and the backend announces changes.
+- Tracks join without a gap. Padding that MP3, AAC in MP4, Opus and Vorbis encoders add is cut, and the next track is
+  decoded before the current one ends. Raw `.aac` files don't say how much padding they have, so a short gap remains.
+- ReplayGain is read from the file when a track loads. The equaliser runs in the sound callback and lowers the overall
+  level by as much as its curve rises, so boosts never distort.
+- Media keys and the Windows volume panel control playback through the system's media session.
+- When something fails, a report goes in the logs folder and the next start says so. Nothing is sent anywhere.
 - Files that are moved or renamed are recognised by their size and time, and keep their playlists, favourites and
   history. So do folders that are removed and added again, even from another drive.
 - Files that disappear are marked missing and keep their playlists and history. If a whole drive is away, its tracks
