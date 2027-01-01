@@ -141,10 +141,15 @@ impl Db {
     }
 
     pub async fn clear_history(&self) -> Result<()> {
-        sqlx::query("DELETE FROM playback_history")
-            .execute(&self.write)
-            .await?;
-        Ok(())
+        let mut tx = self.write.begin().await?;
+        // Including plays kept for folders that were removed.
+        for statement in [
+            "DELETE FROM playback_history",
+            "DELETE FROM remembered_plays",
+        ] {
+            sqlx::query(statement).execute(&mut *tx).await?;
+        }
+        Ok(tx.commit().await?)
     }
 }
 

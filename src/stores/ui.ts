@@ -10,6 +10,7 @@ export interface Toast {
   id: number;
   text: string;
   tone: "plain" | "fault";
+  action?: { label: string; run: () => void };
 }
 
 export interface MenuItem {
@@ -45,7 +46,7 @@ interface Ui {
   closeMenu: () => void;
   openDialog: (dialog: ReactNode) => void;
   closeDialog: () => void;
-  toast: (text: string, tone?: Toast["tone"]) => void;
+  toast: (text: string, tone?: Toast["tone"], action?: Toast["action"]) => void;
   dismiss: (id: number) => void;
 }
 
@@ -87,10 +88,10 @@ export const useUi = create<Ui>((set, get) => ({
   closeMenu: () => set({ menu: null }),
   openDialog: (dialog) => set({ dialog, menu: null }),
   closeDialog: () => set({ dialog: null }),
-  toast: (text, tone = "plain") => {
+  toast: (text, tone = "plain", action) => {
     const id = ++nextToast;
-    set((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text), { id, text, tone }].slice(-3) }));
-    setTimeout(() => get().dismiss(id), tone === "fault" ? 8000 : 4000);
+    set((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text), { id, text, tone, action }].slice(-3) }));
+    setTimeout(() => get().dismiss(id), tone === "fault" ? 8000 : action ? 12_000 : 4000);
   },
   dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 }));

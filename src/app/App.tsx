@@ -83,6 +83,18 @@ function Toasts() {
           className={`pointer-events-auto flex max-w-sm items-start gap-2 rounded-lg border bg-raised py-2 pr-2 pl-4 shadow-lg shadow-black/40 ${t.tone === "fault" ? "border-fault" : "border-edge"}`}
         >
           <p className="py-1 leading-snug">{t.text}</p>
+          {t.action && (
+            <button
+              type="button"
+              className="rounded px-2 py-1 leading-snug font-medium text-amber hover:bg-edge"
+              onClick={() => {
+                dismiss(t.id);
+                t.action?.run();
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
           <IconButton label="Dismiss" className="!size-7" onClick={() => dismiss(t.id)}>
             <X className="size-3.5" />
           </IconButton>

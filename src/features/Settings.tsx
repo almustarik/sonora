@@ -55,10 +55,16 @@ export function Settings() {
                     <ConfirmDialog
                       title="Remove this folder?"
                       action="Remove folder"
-                      run={() => ipc.removeFolder(f.id)}
+                      run={async () => {
+                        await ipc.removeFolder(f.id);
+                        toast("Folder removed.", "plain", {
+                          label: "Undo",
+                          run: () => void attempt(ipc.addFolder(f.path)),
+                        });
+                      }}
                     >
-                      Its {count(f.trackCount, "track")} leave your library, along with their favourites, history
-                      and places in playlists. The files on disk are not touched.
+                      Its {count(f.trackCount, "track")} leave your library and playlists. The files on disk are not
+                      touched. If you add the music again, its favourites, history and playlist places come back.
                     </ConfirmDialog>,
                   )
                 }

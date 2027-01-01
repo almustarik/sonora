@@ -281,6 +281,67 @@ async fn folders_do_not_overlap_and_can_be_removed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_removed_folder_gets_everything_back_when_it_returns() {
+    let rig = Rig::new().await;
+    rig.put("tone.mp3", "a.mp3");
+    rig.put("tone.flac", "b.flac");
+    rig.put("tone.ogg", "c.ogg");
+    let music = rig.dir.path().join("music");
+    let id = rig.db.add_folder(&music).await.unwrap();
+    rig.scan(id).await;
+    let list = "SELECT CAST(id AS TEXT) FROM tracks ORDER BY path";
+    let ids = async || -> Vec<i64> {
+        let rows = rig.rows(list).await;
+        rows.iter().map(|r| r[0].parse().unwrap()).collect()
+    };
+    let first = ids().await;
+    rig.db.set_favourite(first[0], true).await.unwrap();
+    rig.db.record_play(first[1]).await.unwrap();
+    rig.db.record_play(first[1]).await.unwrap();
+    let order = [first[2], first[0], first[1], first[0]];
+    rig.db.create_playlist("Mix", &order).await.unwrap();
+    let state = async || {
+        (
+            rig.rows("SELECT REPLACE(t.path, RTRIM(t.path, REPLACE(t.path, '\\', '')), '')
+                FROM playlist_tracks p JOIN tracks t ON t.id = p.track_id ORDER BY p.position, p.id")
+                .await,
+            rig.rows("SELECT CAST(f.added_at AS TEXT) FROM favourites f").await,
+            rig.rows("SELECT CAST(played_at AS TEXT) FROM playback_history ORDER BY id").await,
+        )
+    };
+    let before = state().await;
+    assert_eq!((before.0.len(), before.1.len(), before.2.len()), (4, 1, 2));
+
+    // Removed and added again.
+    rig.scanner.forget_folder(id).await.unwrap();
+    assert_eq!(state().await, (vec![], vec![], vec![]));
+    let id = rig.db.add_folder(&music).await.unwrap();
+    rig.scan(id).await;
+    assert_eq!(state().await, before);
+    let second = ids().await;
+    assert!(
+        second.iter().all(|id| !first.contains(id)),
+        "numbers are not reused: {first:?} {second:?}"
+    );
+    assert!(rig.rows("SELECT path FROM remembered").await.is_empty());
+
+    // Removed, then added from somewhere else, as when a collection changes drive.
+    rig.scanner.forget_folder(id).await.unwrap();
+    let elsewhere = rig.dir.path().join("new drive");
+    fs::rename(&music, &elsewhere).unwrap();
+    let id = rig.db.add_folder(&elsewhere).await.unwrap();
+    rig.scan(id).await;
+    assert_eq!(state().await, before);
+
+    // Clearing history also clears what was kept for removed folders.
+    rig.scanner.forget_folder(id).await.unwrap();
+    rig.db.clear_history().await.unwrap();
+    let id = rig.db.add_folder(&elsewhere).await.unwrap();
+    rig.scan(id).await;
+    assert_eq!(state().await, (before.0, before.1, vec![]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn cancelling_keeps_what_was_known() {
     let rig = Rig::new().await;
     rig.put("tone.mp3", "a.mp3");

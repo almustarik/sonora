@@ -144,3 +144,31 @@ async fn other_problems_never_replace_the_library() {
     );
     assert!(path.is_dir());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn upgrading_keeps_everything_and_makes_a_copy_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, backups) = (dir.path().join("library.db"), dir.path().join("backups"));
+    // A library as the first release left it.
+    let old = dir.path().join("old");
+    fs::create_dir(&old).unwrap();
+    let first = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations/0001_initial.sql");
+    fs::copy(first, old.join("0001_initial.sql")).unwrap();
+    let url = format!("sqlite:{}?mode=rwc", path.display());
+    let mut c = SqliteConnection::connect(&url).await.unwrap();
+    let migrator = sqlx::migrate::Migrator::new(old.as_path()).await.unwrap();
+    migrator.run(&mut c).await.unwrap();
+    sqlx::query("INSERT INTO playlists(name, created_at, updated_at) VALUES ('Old', 0, 0)")
+        .execute(&mut c)
+        .await
+        .unwrap();
+    c.close().await.unwrap();
+
+    let (db, recovery) = safety::open(&path, &backups).await.unwrap();
+    assert_eq!((recovery, copies(&backups).len()), (None, 1));
+    assert_eq!(names(&db).await, ["Old"]);
+    db.close().await;
+    let (db, _) = safety::open(&path, &backups).await.unwrap();
+    assert_eq!(copies(&backups).len(), 1, "only when there is an upgrade");
+    db.close().await;
+}

@@ -21,6 +21,7 @@ use super::{
     artwork::{Artwork, ArtworkStore},
     metadata::{self, Metadata},
     moves::{FileMark, pair},
+    remembered,
     text::{match_key, sort_key},
     volumes::volume_of,
 };
@@ -119,6 +120,8 @@ struct Walk {
 }
 
 pub struct Scanner {
+    /// Held while scanning or removing, so a folder is never removed under a running scan.
+    busy: tokio::sync::Mutex<()>,
     db: Db,
     artwork_dir: PathBuf,
 }
@@ -130,7 +133,11 @@ fn path_key(path: &str) -> String {
 
 impl Scanner {
     pub fn new(db: Db, artwork_dir: PathBuf) -> Self {
-        Self { db, artwork_dir }
+        Self {
+            busy: tokio::sync::Mutex::default(),
+            db,
+            artwork_dir,
+        }
     }
 
     pub async fn scan(
@@ -139,6 +146,7 @@ impl Scanner {
         cancel: Arc<AtomicBool>,
         progress: impl Fn(ScanProgress) + Send + Sync + 'static,
     ) -> Result<ScanReport> {
+        let _busy = self.busy.lock().await;
         let started = now_ms();
         let root: String = sqlx::query_scalar("SELECT path FROM folders WHERE id = ?")
             .bind(folder_id)
@@ -239,6 +247,7 @@ impl Scanner {
         self.read_and_write(folder_id, changed, &cancel, &progress, &mut report)
             .await?;
         if wrote {
+            remembered::give_back(&self.db, folder_id).await?;
             self.tidy().await?;
         }
         if cancel.load(Relaxed) {
@@ -530,6 +539,7 @@ impl Scanner {
         let mut writer = Writer {
             folder_id,
             now: now_ms(),
+            next_id: remembered::next_track_id(&self.db).await?,
             ..Default::default()
         };
         let mut batch = Vec::with_capacity(BATCH);
@@ -613,12 +623,17 @@ impl Scanner {
         Ok(())
     }
 
-    /// Removes a folder's tracks from the library. The files are not touched.
+    /// Removes a folder's tracks from the library. The files are not touched, and favourites,
+    /// plays and playlist places return if the music is added again.
     pub async fn forget_folder(&self, folder_id: i64) -> Result<()> {
+        let _busy = self.busy.lock().await;
+        let mut tx = self.db.write.begin().await?;
+        remembered::remember(&mut tx, folder_id).await?;
         sqlx::query("DELETE FROM folders WHERE id = ?")
             .bind(folder_id)
-            .execute(&self.db.write)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         self.tidy().await
     }
 }
@@ -702,6 +717,7 @@ fn walk(
 struct Writer {
     folder_id: i64,
     now: i64,
+    next_id: i64,
     artists: HashMap<String, i64>,
     albums: HashMap<String, i64>,
     genres: HashMap<String, i64>,
@@ -729,11 +745,11 @@ impl Writer {
         let album_id = self.album(tx, &meta, &file.path).await?;
 
         let track_id: i64 = sqlx::query_scalar(
-            "INSERT INTO tracks(folder_id, path, file_size, modified_ms, status, title, artist_name,
+            "INSERT INTO tracks(id, folder_id, path, file_size, modified_ms, status, title, artist_name,
                  album_title, title_key, artist_key, album_key, artist_id, album_id, track_no,
                  disc_no, year, duration_ms, format, sample_rate, bit_depth, bitrate_kbps,
                  channels, artwork_hash, tag_error, added_at)
-             VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(path) DO UPDATE SET folder_id = excluded.folder_id,
                  path = excluded.path, file_size = excluded.file_size,
                  modified_ms = excluded.modified_ms, status = 0, title = excluded.title,
@@ -748,6 +764,7 @@ impl Writer {
                  artwork_hash = excluded.artwork_hash, tag_error = excluded.tag_error
              RETURNING id",
         )
+        .bind(self.next_id)
         .bind(self.folder_id)
         .bind(&file.text)
         .bind(file.size)
@@ -775,6 +792,7 @@ impl Writer {
         .fetch_one(&mut **tx)
         .await?;
 
+        self.next_id += 1;
         if file.id.is_some() {
             sqlx::query("DELETE FROM track_genres WHERE track_id = ?")
                 .bind(track_id)

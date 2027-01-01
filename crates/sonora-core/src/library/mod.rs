@@ -3,6 +3,7 @@
 pub mod artwork;
 pub mod metadata;
 mod moves;
+mod remembered;
 pub mod scanner;
 pub mod text;
 pub mod volumes;
