@@ -35,6 +35,9 @@ pnpm exec playwright test -c playwright.perf.config.ts      # the app at 100k; b
 
 The app tests open a real window with a throwaway library, so they can run while you use Sonora.
 
+The website is plain HTML in `site/`. Its pictures come from the real app:
+`pnpm exec playwright test -c playwright.site.config.ts`.
+
 ## How it fits together
 
 | Folder | What it holds |

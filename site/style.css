@@ -1,0 +1,157 @@
+@font-face {
+  font-family: Archivo;
+  src: url(fonts/archivo.woff2) format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+/* The app's own colours: a walnut cabinet, a brushed faceplate and one lit needle. */
+:root {
+  --cabinet: #1b1612;
+  --plate: #251e18;
+  --edge: #463a2d;
+  --ink: #f1e8da;
+  --soft: #b9a98f;
+  --amber: #f2a33a;
+  --gutter: clamp(1.25rem, 5vw, 4rem);
+  --dial: 4.5rem;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 3rem;
+}
+
+body {
+  margin: 0;
+  padding-bottom: var(--dial);
+  background: var(--cabinet);
+  color: var(--ink);
+  font: 400 1.125rem/1.6 Archivo, "Segoe UI", sans-serif;
+}
+
+main { overflow-x: clip; }
+
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; text-underline-offset: 0.2em; }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; border-radius: 2px; }
+
+h1, h2 { margin: 0; font-stretch: 122%; font-weight: 640; letter-spacing: -0.02em; text-wrap: balance; }
+h1 { font-size: clamp(2.5rem, 7.4vw, 6.25rem); line-height: 1; }
+h2 { font-size: clamp(1.75rem, 3.6vw, 3rem); line-height: 1.1; }
+h3 { margin: 0; font-size: 1.125rem; font-weight: 620; }
+p { margin: 1.25rem 0 0; max-width: 58ch; }
+
+.wrap { width: min(100%, 84rem); margin-inline: auto; padding-inline: var(--gutter); }
+main > section:not(.hero) { padding-block: clamp(4.5rem, 11vw, 9rem); }
+.band { background: var(--plate); }
+.quiet, .intro { color: var(--soft); }
+
+.skip { position: absolute; left: -99rem; }
+.skip:focus { left: 1rem; top: 1rem; z-index: 3; padding: 0.5rem 1rem; background: var(--ink); color: var(--cabinet); }
+
+.top { display: flex; justify-content: space-between; align-items: center; padding-block: 1.5rem; }
+.name { display: flex; align-items: center; gap: 0.75rem; font-size: 1.25rem; font-stretch: 122%; font-weight: 640; text-decoration: none; }
+.plain { color: var(--soft); font-size: 1rem; }
+.plain:hover { color: var(--ink); }
+
+.button {
+  display: inline-block;
+  padding: 0.8rem 1.4rem;
+  border-radius: 6px;
+  background: var(--amber);
+  color: var(--cabinet);
+  font-weight: 620;
+  text-decoration: none;
+}
+.button:hover { filter: brightness(1.1); }
+
+.hero { padding-top: clamp(2.5rem, 7vw, 6rem); display: grid; grid-template-columns: repeat(12, 1fr); column-gap: 2rem; }
+.hero h1 { grid-column: 1 / -1; max-width: 13ch; }
+.hero .lead { grid-column: 7 / -1; margin-top: 1.5rem; }
+.hero .lead p:first-child { margin-top: 0; font-size: 1.25rem; }
+.hero .quiet { margin-top: 0.9rem; font-size: 1rem; }
+.hero .shot { grid-column: 1 / -1; margin-top: clamp(3rem, 6vw, 5rem); }
+
+.shot { border-radius: 8px; border: 1px solid var(--edge); }
+
+.split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(2.5rem, 6vw, 6rem); align-items: center; }
+.split.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Runs off the right edge, like a long list does. */
+.bleed { width: 62rem; max-width: none; }
+.note { color: var(--amber); text-decoration: none; padding: 0 0.3em; }
+.equaliser { border-radius: 8px; width: 100%; }
+
+.formats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1.75rem;
+  max-width: none;
+  margin-top: clamp(3rem, 6vw, 5rem);
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--edge);
+  color: var(--soft);
+  font-stretch: 112%;
+}
+
+.events { margin: clamp(2.5rem, 5vw, 4rem) 0 0; }
+.events div { display: grid; grid-template-columns: 5fr 7fr; gap: 0.5rem clamp(2.5rem, 6vw, 6rem); padding-block: 1.5rem; border-top: 1px solid var(--edge); }
+.events dt { color: var(--soft); }
+.events dd { margin: 0; max-width: 52ch; font-size: 1.25rem; line-height: 1.5; }
+
+.private { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem clamp(2.5rem, 6vw, 6rem); }
+.private p:first-child { margin-top: 0; }
+
+.questions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.5rem; margin-top: clamp(3.5rem, 7vw, 6rem); }
+.questions p { margin-top: 0.5rem; color: var(--soft); font-size: 1rem; }
+
+footer { padding-block: 2rem 3rem; border-top: 1px solid var(--edge); color: var(--soft); font-size: 0.9375rem; }
+footer p { margin: 0.5rem 0 0; max-width: 78ch; }
+
+/* The tuner from the app's player. The needle shows how far down the page you are. */
+.dial { position: fixed; inset: auto 0 0; z-index: 2; height: var(--dial); background: var(--plate); border-top: 1px solid var(--edge); }
+.scale {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  width: min(100%, 84rem);
+  height: 100%;
+  margin-inline: auto;
+  background: repeating-linear-gradient(to right, var(--edge) 0 1px, transparent 1px calc(100% / 50)) 0 100% / 100% 9px no-repeat;
+}
+.scale a { position: relative; display: grid; place-items: center; padding-bottom: 1.5rem; color: var(--soft); font-size: 0.9375rem; text-decoration: none; }
+/* A longer mark under each name, where the needle comes to rest. */
+.scale a::after { content: ""; position: absolute; bottom: 0; left: 50%; width: 1px; height: 16px; background: var(--soft); }
+.scale a:hover, .scale a[aria-current] { color: var(--ink); }
+.scale a:focus-visible { outline-offset: -4px; }
+.needle {
+  position: absolute;
+  inset: auto auto 0 0;
+  height: 26px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--amber);
+  box-shadow: 0 0 14px rgb(242 163 58 / 0.55);
+  pointer-events: none;
+  display: none;
+}
+.js .needle { display: block; }
+
+@media (max-width: 52rem) {
+  .split, .split.even, .private, .questions { grid-template-columns: minmax(0, 1fr); }
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .hero .lead { grid-column: 1; margin-top: 2rem; }
+  .events div { grid-template-columns: 1fr; }
+  .bleed { width: 46rem; }
+  .scale a { font-size: 0.8125rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}

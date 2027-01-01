@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sonora, a player for the music you own</title>
+  <meta name="description" content="Sonora is a music player for Windows that plays the files on your own drives. It works offline, needs no account and looks after your playlists.">
+  <meta name="theme-color" content="#1b1612">
+  <meta property="og:title" content="Sonora, a player for the music you own">
+  <meta property="og:description" content="A Windows music player for your own files. Works offline, with no account.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="images/share.png">
+  <link rel="icon" href="images/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="dial.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#library">Skip to the details</a>
+
+  <header class="top wrap">
+    <a class="name" href="#top"><img src="images/icon.svg" alt="" width="36" height="36">Sonora</a>
+    <a class="plain" href="https://github.com/almustarik/sonora">Source on GitHub</a>
+  </header>
+
+  <main id="top">
+    <section class="hero wrap">
+      <h1>A player for the music you own</h1>
+      <div class="lead">
+        <p>Sonora plays the albums on your own drives. It works offline, needs no account, and takes care of the playlists you've spent years on.</p>
+        <p><a class="button" href="https://github.com/almustarik/sonora">Follow the beta on GitHub</a></p>
+        <p class="quiet">The Windows beta isn't ready to download yet.</p>
+      </div>
+      <img class="shot" src="images/albums.webp" width="2400" height="1538" alt="Sonora's Albums page, with a grid of covers, the sidebar on the left and the player along the bottom.">
+    </section>
+
+    <section class="wrap split" id="library" data-station>
+      <div>
+        <h2>Built for a hundred thousand songs</h2>
+        <p>Point Sonora at your music folders and start playing while it's still reading them. Songs, albums, artists and genres fill in as it goes.</p>
+        <p>With 100,000 songs in the library, search results appear about 63 milliseconds after you type.<a class="note" href="#measured" aria-label="How this was measured">*</a></p>
+      </div>
+      <img class="shot bleed" loading="lazy" src="images/songs.webp" width="2000" height="1282" alt="The Songs page in Sonora, with a long list of tracks and one of them playing.">
+    </section>
+
+    <section class="band" id="sound" data-station>
+      <div class="wrap">
+        <div class="split even">
+          <div>
+            <h2>Hear the album the way it was made</h2>
+            <p>Live sets and concept albums run from one track into the next without a gap. ReplayGain evens out the volume between songs, or only between albums so quiet tracks stay quiet.</p>
+            <p>The ten-band equaliser makes room for every boost, so it doesn't distort. Your keyboard's media keys work too.</p>
+          </div>
+          <img class="equaliser" loading="lazy" src="images/equaliser.webp" width="1200" height="434" alt="Sonora's ten-band equaliser, with the low and high bands raised.">
+        </div>
+        <p class="formats"><span>MP3</span> <span>FLAC</span> <span>WAV</span> <span>AAC</span> <span>M4A</span> <span>ALAC</span> <span>Ogg Vorbis</span> <span>Opus</span> <span>AIFF</span></p>
+      </div>
+    </section>
+
+    <section class="wrap" id="safety" data-station>
+      <h2>Your playlists survive real life</h2>
+      <p class="intro">Files get moved, drives get swapped and disks go bad. Sonora expects it.</p>
+      <dl class="events">
+        <div><dt>You rename files or move them to another folder</dt><dd>Sonora recognises them. They stay in your playlists, favourites and history.</dd></div>
+        <div><dt>You unplug the drive your music is on</dt><dd>Its tracks are marked as away, and everything about them waits until the drive is back.</dd></div>
+        <div><dt>You remove a folder by mistake</dt><dd>Press Undo. Or add the music again next year, and its playlists and favourites come back with it.</dd></div>
+        <div><dt>The library file gets damaged</dt><dd>Sonora goes back to its last good daily copy, and tells you the date of the one it used.</dd></div>
+      </dl>
+    </section>
+
+    <section class="band" id="privacy" data-station>
+      <div class="wrap private">
+        <h2>What you play is your business</h2>
+        <div>
+          <p>Sonora doesn't send your music, your listening history or anything else off your computer. There's no account to make and no tracking to switch off.</p>
+          <p>It only reads your music files. It doesn't change, move or delete them.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap" id="beta" data-station>
+      <h2>The Windows beta is next</h2>
+      <p class="intro">Sonora is being finished for its first public test. Watch the project on GitHub to hear when you can download it.</p>
+      <p><a class="button" href="https://github.com/almustarik/sonora">Follow the beta on GitHub</a></p>
+      <div class="questions">
+        <div><h3>Which computers will it run on?</h3><p>Windows 10 and 11. So far it has been tested on Windows 11. Linux and macOS are planned for later.</p></div>
+        <div><h3>Can it play Spotify or Apple Music?</h3><p>No. Sonora plays music files you have, such as ripped CDs and downloads you've bought.</p></div>
+        <div><h3>What happens if it crashes?</h3><p>It saves a report on your computer for you to look at. The report goes nowhere unless you send it.</p></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <p id="measured">* Typical time from typing to results on screen, measured on the developer's Windows 11 PC with a generated library of 100,000 songs. Yours may differ.</p>
+    <p>The albums and artists in the pictures are invented.</p>
+  </footer>
+
+  <nav class="dial" aria-label="Sections">
+    <div class="scale">
+      <a href="#library">Library</a>
+      <a href="#sound">Sound</a>
+      <a href="#safety">Safety</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#beta">Beta</a>
+      <span class="needle" aria-hidden="true"></span>
+    </div>
+  </nav>
+</body>
+</html>
