@@ -18,6 +18,7 @@ use super::{
     decoder::TrackDecoder,
     output::{OpenedOutput, OutputFactory, OutputFault, Shared},
     queue::{Queue, QueueItem, Repeat},
+    sound::{EvenVolume, Loudness, Sound},
 };
 
 /// Give up after this many unplayable tracks in a row.
@@ -95,6 +96,7 @@ pub struct EngineOptions {
     pub shuffle: bool,
     pub repeat: Repeat,
     pub device: Option<String>,
+    pub sound: Sound,
 }
 
 impl Default for EngineOptions {
@@ -104,6 +106,7 @@ impl Default for EngineOptions {
             shuffle: false,
             repeat: Repeat::Off,
             device: None,
+            sound: Sound::default(),
         }
     }
 }
@@ -138,6 +141,7 @@ enum Command {
     JumpTo(u64),
     ClearOthers,
     Device(Option<String>),
+    Sound(Sound),
     OutputFault {
         epoch: u32,
         fault: OutputFault,
@@ -150,6 +154,7 @@ struct Published {
     state: PlayerState,
     queue: Arc<Vec<QueueItem>>,
     shared: Option<Arc<Shared>>,
+    sound: Sound,
 }
 
 /// Handle to the engine. Methods return at once; results arrive as [`PlayerEvent`]s.
@@ -191,6 +196,8 @@ impl Engine {
             status: Status::Stopped,
             volume: options.volume.clamp(0.0, 1.0),
             device: options.device,
+            sound: options.sound.checked(),
+            factor: 1.0,
             output: None,
             epoch: 0,
             decoding: None,
@@ -220,6 +227,10 @@ impl Engine {
 
     pub fn queue(&self) -> Arc<Vec<QueueItem>> {
         self.published.lock().unwrap().queue.clone()
+    }
+
+    pub fn sound(&self) -> Sound {
+        self.published.lock().unwrap().sound
     }
 
     /// Dropouts since the current output opened.
@@ -265,6 +276,7 @@ impl Engine {
         jump_to(uid: u64) => Command::JumpTo(uid);
         clear_others() => Command::ClearOthers;
         set_device(id: Option<String>) => Command::Device(id);
+        set_sound(sound: Sound) => Command::Sound(sound);
     }
 }
 
@@ -301,6 +313,9 @@ struct Worker {
     status: Status,
     volume: f32,
     device: Option<String>,
+    sound: Sound,
+    /// Evens out the volume of the track being decoded.
+    factor: f32,
 
     output: Option<OpenedOutput>,
     epoch: u32,
@@ -470,6 +485,7 @@ impl Worker {
                 self.device = device;
                 self.reopen_output(self.status == Status::Playing);
             }
+            Command::Sound(sound) => self.change_sound(sound.checked()),
             Command::OutputFault { epoch, fault } if epoch == self.epoch => match fault {
                 OutputFault::Minor => tracing::debug!("the output reported a minor fault"),
                 OutputFault::Lost => {
@@ -599,8 +615,20 @@ impl Worker {
         }
     }
 
+    fn change_sound(&mut self, sound: Sound) {
+        let evened = sound.even_volume != self.sound.even_volume;
+        self.sound = sound;
+        self.apply_gain();
+        if evened && !self.segments.is_empty() {
+            // Audio already decoded has the old volume, so load the track again from here.
+            self.decoding = None;
+            self.seek(self.position_ms());
+        }
+    }
+
     fn apply_gain(&self) {
         if let Some(output) = &self.output {
+            output.shared.set_sound(&self.sound);
             // Squared, so the slider feels even to the ear.
             output.shared.set_gain(self.volume * self.volume);
         }
@@ -657,10 +685,15 @@ impl Worker {
                     }
                 }
             };
-            Ok((decoder, base_ms))
+            let loudness = match self.sound.even_volume {
+                EvenVolume::Off => Loudness::default(),
+                _ => Loudness::read(&path),
+            };
+            Ok((decoder, base_ms, loudness.factor(self.sound.even_volume)))
         });
         match opened {
-            Ok((decoder, base_ms)) => {
+            Ok((decoder, base_ms, factor)) => {
+                self.factor = factor;
                 self.segments.push_back(Segment {
                     item,
                     start: self.written + self.carry.len() as u64 / 2,
@@ -757,6 +790,10 @@ impl Worker {
                 continue;
             };
             match decoder.read(&mut self.carry) {
+                // The carry was empty, so all of it is this track's.
+                Ok(true) if self.factor != 1.0 => {
+                    self.carry.iter_mut().for_each(|s| *s *= self.factor);
+                }
                 Ok(true) => {}
                 Ok(false) => self.decoding = None,
                 Err(error) => {
@@ -898,6 +935,7 @@ impl Worker {
                 published.queue = Arc::new(self.queue.items().to_vec());
             }
             published.state = state.clone();
+            published.sound = self.sound;
         }
         (self.events)(PlayerEvent::State { state });
     }

@@ -14,7 +14,8 @@ use std::{
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use common::fixture;
 use sonora_core::audio::{
-    Engine, EngineOptions, PlayerEvent, PlayerState, Repeat, Status, TrackSource,
+    Engine, EngineOptions, EvenVolume, PlayerEvent, PlayerState, Repeat, Sound, Status,
+    TrackSource,
     output::{OpenedOutput, OutputFactory, OutputFault, OutputStream, Renderer, Shared},
 };
 
@@ -100,6 +101,24 @@ impl OutputFactory for FakeDevice {
     }
 }
 
+/// A tone whose tags ask for 6.02 dB less on its own, and no change as part of its album.
+fn quiet_tagged() -> PathBuf {
+    use lofty::{config::WriteOptions, prelude::*, tag::ItemKey};
+    static MADE: std::sync::LazyLock<PathBuf> = std::sync::LazyLock::new(|| {
+        let path = std::env::temp_dir().join(format!("sonora-gain-{}.flac", std::process::id()));
+        std::fs::copy(fixture("tone.flac"), &path).unwrap();
+        let mut file = lofty::read_from_path(&path).unwrap();
+        let tag = file.primary_tag_mut().unwrap();
+        tag.insert_text(ItemKey::ReplayGainTrackGain, "-6.02 dB".into());
+        tag.insert_text(ItemKey::ReplayGainTrackPeak, "0.5".into());
+        tag.insert_text(ItemKey::ReplayGainAlbumGain, "0.00 dB".into());
+        tag.insert_text(ItemKey::ReplayGainAlbumPeak, "0.5".into());
+        file.save_to_path(&path, WriteOptions::default()).unwrap();
+        path
+    });
+    MADE.clone()
+}
+
 struct Files;
 impl TrackSource for Files {
     fn locate(&self, id: i64) -> Result<PathBuf, String> {
@@ -108,6 +127,7 @@ impl TrackSource for Files {
             2 => "tone.opus",
             3 => "tone24.flac",
             4 => "corrupt.mp3",
+            5 => return Ok(quiet_tagged()),
             _ => return Err("missing".into()),
         }))
     }
@@ -267,6 +287,53 @@ fn changing_the_queue_late_changes_what_plays_next() {
     rig.wait("near the end", |s| s.position_ms > 3_500);
     rig.wait("repeat", |s| s.position_ms < 1_000);
     assert_eq!(rig.engine.state().current.unwrap().track_id, 3);
+}
+
+/// The loudest sample in the last tenth of a second heard.
+fn level(device: &FakeDevice) -> f32 {
+    let heard = device.recorded.lock().unwrap();
+    let recent = &heard[heard.len().saturating_sub(RATE as usize / 5)..];
+    recent.iter().fold(0.0, |top, s| top.max(s.abs()))
+}
+
+#[test]
+fn even_volume_and_equaliser_change_what_is_heard() {
+    let rig = Rig::new(EngineOptions {
+        volume: 1.0,
+        repeat: Repeat::One,
+        ..Default::default()
+    });
+    let expect = |sound: Sound, wanted: f32, what: &str| {
+        rig.engine.set_sound(sound);
+        let end = Instant::now() + Duration::from_secs(3);
+        while (level(&rig.device) - wanted).abs() > 0.02 {
+            assert!(
+                Instant::now() < end,
+                "{what}: {} not {wanted}",
+                level(&rig.device)
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(rig.engine.sound(), sound);
+    };
+    rig.engine.play_tracks(vec![5], Some(0));
+    let even = |even_volume| Sound {
+        even_volume,
+        ..Default::default()
+    };
+    expect(even(EvenVolume::Off), 0.5, "as recorded");
+    expect(even(EvenVolume::Track), 0.25, "evened by track");
+    expect(even(EvenVolume::Album), 0.5, "evened by album");
+    let mut cut = Sound {
+        equaliser: true,
+        ..Default::default()
+    };
+    // The tone is 440 Hz, between the 250 and 500 Hz bands.
+    (cut.bands[3], cut.bands[4]) = (-12.0, -12.0);
+    expect(cut, 0.11, "cut by the equaliser");
+    cut.equaliser = false;
+    expect(cut, 0.5, "equaliser off");
+    let _ = std::fs::remove_file(quiet_tagged());
 }
 
 #[test]

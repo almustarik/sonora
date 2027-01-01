@@ -14,6 +14,8 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use serde::Serialize;
 use ts_rs::TS;
 
+use super::sound::{Equaliser, Sound, Target};
+
 /// Level changes glide over this long, which hides clicks on pause, seek and volume.
 const GLIDE_MS: f32 = 8.0;
 
@@ -32,17 +34,23 @@ pub struct Shared {
     /// More audio is coming, so an empty ring is a fault rather than the end.
     pub feeding: AtomicBool,
     gain: AtomicU32,
+    equaliser: Target,
 }
 
 impl Shared {
     pub fn set_gain(&self, gain: f32) {
         self.gain.store(gain.to_bits(), Relaxed);
     }
+
+    pub fn set_sound(&self, sound: &Sound) {
+        self.equaliser.set(sound);
+    }
 }
 
 pub struct Renderer {
     ring: Consumer<f32>,
     shared: Arc<Shared>,
+    equaliser: Equaliser,
     level: f32,
     glide: f32,
     taken: u64,
@@ -60,6 +68,7 @@ impl Renderer {
             Self {
                 ring,
                 shared,
+                equaliser: Equaliser::new(rate),
                 level: 0.0,
                 glide,
                 taken: 0,
@@ -100,7 +109,8 @@ impl Renderer {
             let silent = self.level <= 0.0 && (paused || self.taken < discard_before);
             let sample = if silent { None } else { self.take() };
             match sample {
-                Some([l, r]) => {
+                Some(frame_in) => {
+                    let [l, r] = self.equaliser.run(frame_in, &self.shared.equaliser);
                     heard += 1;
                     self.starved = false;
                     let (l, r) = (l * self.level, r * self.level);
