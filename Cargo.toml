@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = ["crates/sonora-core", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[workspace.lints.clippy]
+await_holding_lock = "deny"
+chunks_exact_to_as_chunks = "allow"
+
+# Slim profiles: this project is built on a nearly full drive.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 1
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"
