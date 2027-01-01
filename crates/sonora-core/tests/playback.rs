@@ -34,6 +34,7 @@ struct FakeDevice {
     fault: FaultHook,
     opened: Arc<Mutex<Vec<Option<String>>>>,
     running: Arc<AtomicBool>,
+    real_time: Arc<AtomicBool>,
 }
 
 struct FakeStream {
@@ -69,6 +70,7 @@ impl OutputFactory for FakeDevice {
         let alive = Arc::new(AtomicBool::new(true));
         let (running, going, recorded) =
             (self.running.clone(), alive.clone(), self.recorded.clone());
+        let real_time = self.real_time.clone();
         std::thread::spawn(move || {
             let mut buffer = [0.0_f32; 480 * 2];
             let (mut last, mut owed) = (Instant::now(), 0.0);
@@ -80,7 +82,8 @@ impl OutputFactory for FakeDevice {
                 if !running.load(SeqCst) {
                     continue;
                 }
-                owed += passed.min(0.05) * SPEED * f64::from(RATE);
+                let speed = if real_time.load(SeqCst) { 1.0 } else { SPEED };
+                owed += passed.min(0.05) * speed * f64::from(RATE);
                 while owed >= 480.0 {
                     owed -= 480.0;
                     assert_no_alloc(|| renderer.render(&mut buffer, 2));
@@ -156,6 +159,12 @@ impl Rig {
             events,
             log: Vec::new(),
         }
+    }
+
+    /// For tests that must act before a track ends, which a busy computer could miss otherwise.
+    fn in_real_time(self) -> Self {
+        self.device.real_time.store(true, SeqCst);
+        self
     }
 
     fn wait(&mut self, what: &str, test: impl Fn(&PlayerState) -> bool) -> PlayerState {
@@ -234,7 +243,7 @@ fn plays_through_the_queue_without_gaps_or_dropouts() {
 
 #[test]
 fn seek_pause_and_previous() {
-    let mut rig = Rig::new(EngineOptions::default());
+    let mut rig = Rig::new(EngineOptions::default()).in_real_time();
     rig.engine.play_tracks(vec![1, 3], Some(1));
     rig.wait("start", on(3));
     rig.engine.seek(3_000);
@@ -275,7 +284,7 @@ fn unplayable_tracks_are_reported_and_skipped() {
 
 #[test]
 fn changing_the_queue_late_changes_what_plays_next() {
-    let mut rig = Rig::new(EngineOptions::default());
+    let mut rig = Rig::new(EngineOptions::default()).in_real_time();
     rig.engine.play_tracks(vec![1, 2], Some(0));
     rig.wait("start", on(1));
     // Inside the last two seconds, when track 2 is already decoded.
@@ -284,6 +293,7 @@ fn changing_the_queue_late_changes_what_plays_next() {
     rig.engine.play_next(vec![3]);
     rig.wait("inserted track", on(3));
     rig.engine.set_repeat(Repeat::One);
+    rig.engine.seek(3_000);
     rig.wait("near the end", |s| s.position_ms > 3_500);
     rig.wait("repeat", |s| s.position_ms < 1_000);
     assert_eq!(rig.engine.state().current.unwrap().track_id, 3);
