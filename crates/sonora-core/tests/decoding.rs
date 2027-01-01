@@ -110,3 +110,17 @@ fn bad_files_are_reported_not_fatal() {
         Err(DecodeError::Open(_))
     ));
 }
+
+/// Anything left over would be heard as a gap between tracks that run together.
+#[test]
+fn padding_added_by_encoders_is_not_played() {
+    for name in FORMATS {
+        let mut decoder = TrackDecoder::open(&fixture(name), 44_100).unwrap();
+        let extra = rest(&mut decoder).len() as i64 / 2 - 4 * 44_100;
+        match name {
+            // Raw AAC has nowhere to say how much there is.
+            "tone.aac" => assert!((0..3_000).contains(&extra), "{name}: {extra}"),
+            _ => assert_eq!(extra, 0, "{name}"),
+        }
+    }
+}

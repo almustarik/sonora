@@ -4,6 +4,7 @@
 pub mod decoder;
 pub mod engine;
 pub mod output;
+mod padding;
 pub mod queue;
 
 pub use engine::{Engine, EngineOptions, PlayerEvent, PlayerState, Status, TrackSource};

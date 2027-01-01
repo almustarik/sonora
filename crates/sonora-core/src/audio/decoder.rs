@@ -17,8 +17,10 @@ use symphonia::core::{
     formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType, probe::Hint},
     io::MediaSourceStream,
     meta::MetadataOptions,
-    units::{Time, TimeBase, Timestamp},
+    units::{Duration, Time, TimeBase, Timestamp},
 };
+
+use super::padding::{self, Music};
 
 static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
     let mut registry = CodecRegistry::new();
@@ -74,6 +76,8 @@ pub struct TrackDecoder {
     track_id: u32,
     time_base: TimeBase,
     start_ts: Timestamp,
+    /// Where the music ends, if the file says it ends before the audio does.
+    end_ts: Option<Timestamp>,
     duration_ms: u64,
     out_rate: u32,
     resampler: Option<Resample>,
@@ -112,14 +116,26 @@ impl TrackDecoder {
             .time_base
             .or_else(|| params.sample_rate.and_then(TimeBase::try_from_recip))
             .ok_or_else(|| DecodeError::Damaged("no timing information".into()))?;
-        let duration_ms = track
-            .duration
+        let music = is_mp4(path).then(|| padding::of_mp4(path)).flatten();
+        let (start_ts, end_ts) = match music {
+            Some(Music { skip, length }) => {
+                let start = track.start_ts.get().saturating_add_unsigned(skip);
+                let end = start.saturating_add_unsigned(length);
+                (Timestamp::new(start), Some(Timestamp::new(end)))
+            }
+            None => (track.start_ts, None),
+        };
+        let padded = start_ts > track.start_ts;
+        let length = music.map(|m| Duration::from(m.length));
+        let duration_ms = length
+            .or(track.duration)
             .and_then(|d| time_base.calc_duration(d))
             .map_or(0, |t| t.as_millis().max(0) as u64);
         Ok(Self {
             path: path.to_owned(),
             track_id: track.id,
-            start_ts: track.start_ts,
+            start_ts,
+            end_ts,
             time_base,
             duration_ms,
             decoder,
@@ -128,7 +144,7 @@ impl TrackDecoder {
             resampler: None,
             interleaved: Vec::new(),
             stereo: Vec::new(),
-            skip_to: None,
+            skip_to: padded.then_some(start_ts),
             bad_packets: 0,
             produced: false,
             finished: false,
@@ -150,7 +166,15 @@ impl TrackDecoder {
             0 => ms,
             len => ms.min(len.saturating_sub(50)),
         };
-        let time = Time::try_from_secs_f64(target as f64 / 1000.0)
+        // Files with padding count from before the music starts.
+        let lead = match self.end_ts {
+            Some(_) => self
+                .time_base
+                .calc_time(self.start_ts)
+                .map_or(0.0, |t| t.as_secs_f64()),
+            None => 0.0,
+        };
+        let time = Time::try_from_secs_f64(lead + target as f64 / 1000.0)
             .ok_or_else(|| DecodeError::Damaged("position out of range".into()))?;
         let to = SeekTo::Time {
             time,
@@ -209,6 +233,9 @@ impl TrackDecoder {
             }
             self.stereo.clear();
             to_stereo(&self.interleaved, channels, &mut self.stereo);
+            if !self.drop_after_end(packet.pts, rate) {
+                return self.finish(out);
+            }
             self.drop_before_seek_target(packet.pts, rate);
             if self.stereo.is_empty() {
                 continue;
@@ -226,6 +253,20 @@ impl TrackDecoder {
             return Err(DecodeError::Damaged(what.into()));
         }
         Ok(())
+    }
+
+    /// Cuts padding after the music. Returns `false` once the music is over.
+    fn drop_after_end(&mut self, pts: Timestamp, rate: u32) -> bool {
+        let Some(end) = self.end_ts else { return true };
+        if pts >= end {
+            return false;
+        }
+        let left = Timestamp::new(end.get() - pts.get());
+        if let Some(time) = self.time_base.calc_time(left) {
+            let frames = (time.as_secs_f64() * f64::from(rate)).round() as usize;
+            self.stereo.truncate(frames * 2);
+        }
+        true
     }
 
     fn drop_before_seek_target(&mut self, pts: Timestamp, rate: u32) {
@@ -266,6 +307,12 @@ impl TrackDecoder {
         }
         Ok(out.len() > before)
     }
+}
+
+fn is_mp4(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("m4a") || e.eq_ignore_ascii_case("m4b"))
 }
 
 /// Folds any channel layout to stereo. Assumes the usual order: L R C LFE, then surrounds.
